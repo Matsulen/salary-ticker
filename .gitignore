@@ -3,6 +3,9 @@ build/
 dist/
 *.spec
 
+# 本地开发配置
+.claude/
+
 # Python
 __pycache__/
 *.pyc

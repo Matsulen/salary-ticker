@@ -1,0 +1,1037 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>搬砖计薪器</title>
+<meta name="description" content="实时显示本月已经赚了多少钱的小工具（网页版，数据只保存在本浏览器）">
+<link rel="icon" id="favicon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='15' fill='%235b5fc7'/%3E%3Ctext x='32' y='47' font-family='Segoe UI,Arial' font-weight='700' font-size='44' text-anchor='middle' fill='white'%3E¥%3C/text%3E%3C/svg%3E">
+<style>
+/* 搬砖计薪器 · 网页版
+   单个 HTML 文件，不依赖任何外部资源；数据保存在浏览器 localStorage。
+   配色：Microsoft Teams（Fluent UI v9 teamsLightTheme / teamsDarkTheme 设计令牌），与桌面版一致。
+   设计规范与桌面版一致：控件圆角 6、容器圆角 8、控件高 32、间距 4 的倍数。 */
+:root {
+  --r-ctrl: 6px; --r-surf: 8px; --ctrl-h: 32px;
+  --font-ui: "Microsoft YaHei UI", "Segoe UI Variable Text", "Segoe UI", "PingFang SC", "Hiragino Sans GB", system-ui, sans-serif;
+  --font-num: "Bahnschrift", "Segoe UI Variable Display", "Segoe UI", "DIN Alternate", "Roboto", system-ui, sans-serif;
+  color-scheme: light dark;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body {
+  background: var(--page); color: var(--text); font: 14px/1.4 var(--font-ui);
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px;
+  -webkit-font-smoothing: antialiased; user-select: none;
+}
+button { font: inherit; color: inherit; border: 0; background: none; padding: 0; cursor: pointer; }
+input { font: inherit; }
+svg { display: block; flex: none; }
+.ico { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
+
+/* 控件的悬停变化要快；切换主题时（html.theming）所有颜色统一 0.45 秒渐变 */
+.icon, .punch, .btn, .pill, .switch, .select, .menu-item, .field { transition: background-color .12s, border-color .12s, color .12s; }
+html.theming *, html.theming *::before, html.theming *::after {
+  transition: background-color .45s ease, border-color .45s ease, color .45s ease, fill .45s ease,
+              stroke .45s ease, box-shadow .45s ease !important;
+}
+html.theming .theme-icons .tg { transition: opacity .45s ease, transform .45s ease !important; }
+
+/* ---------------- 悬浮窗（主卡片） ---------------- */
+.widget {
+  width: 320px; padding: 12px 14px 14px; background: var(--bg); border: 1px solid var(--border);
+  border-radius: var(--r-surf); box-shadow: 0 8px 24px var(--shadow);
+}
+body.pip { background: var(--bg); justify-content: flex-start; }
+body.pip .widget { border: 0; border-radius: 0; box-shadow: none; width: 100%; }
+body.pip .hide-in-pip { display: none !important; }
+.row { display: flex; align-items: center; }
+.top { height: 28px; justify-content: space-between; }
+.status { display: flex; align-items: center; gap: 8px; height: 24px; font: 13px var(--font-num); color: var(--muted); }
+.status.working { color: var(--text); }
+.dot { position: relative; width: 8px; height: 8px; border-radius: 50%; background: var(--gray); margin-left: 2px; }
+.status.working .dot { background: var(--green); }
+.status.lunch .dot { background: var(--amber); }
+.status.working .dot::after {          /* 计薪中：向外扩散的呼吸光圈 */
+  content: ""; position: absolute; inset: -1px; border-radius: 50%; border: 1.5px solid var(--green);
+  animation: ripple 1.6s ease-out infinite;
+}
+@keyframes ripple { from { transform: scale(1); opacity: .9; } to { transform: scale(2.6); opacity: 0; } }
+.icons { display: flex; gap: 2px; }
+.icon {
+  width: 26px; height: 26px; border-radius: var(--r-ctrl); color: var(--muted);
+  display: grid; place-items: center; position: relative;
+}
+.icon:hover, .icon.active { background: var(--icon-hover); color: var(--text); }
+.theme-icons { position: relative; width: 16px; height: 16px; }
+.theme-icons .tg { position: absolute; inset: 0; opacity: 0; transform: translateY(7px);
+  transition: opacity .45s ease, transform .45s ease; }
+.theme-icons .tg.on { opacity: 1; transform: none; }
+.theme-icons .tg.old { opacity: 0; transform: translateY(-7px); }
+
+.money-row { justify-content: space-between; margin-top: 6px; gap: 8px; }
+.money { color: var(--gold); font-family: var(--font-num); font-weight: 700; white-space: nowrap;
+  font-size: 30px; line-height: 40px; letter-spacing: -.2px; min-width: 0; }
+.money .dec { font-size: .5em; margin-left: 1px; }
+.punch {
+  width: 40px; height: 40px; border-radius: var(--r-ctrl); background: var(--btn-in); color: #fff;
+  display: grid; place-items: center; flex: none;
+}
+.punch:hover { background: var(--btn-in-hover); }
+.punch.out { background: var(--btn-out); }
+.punch.out:hover { background: var(--btn-out-hover); }
+.punch svg { width: 18px; height: 18px; fill: currentColor; stroke: none; }
+.info { margin-top: 8px; font: 13px var(--font-num); color: var(--text); gap: 6px; }
+.info .ico { color: var(--muted); }
+.stat { display: flex; align-items: center; gap: 6px; position: relative; }
+.today-m { color: var(--green); margin-left: 4px; position: relative; }
+.spacer { flex: 1; }
+.rate, .left { color: var(--muted); font-size: 12px; display: flex; align-items: center; gap: 4px; position: relative; }
+.left.over { color: var(--amber); }
+.bar { margin-top: 10px; height: 4px; border-radius: 2px; background: var(--track); overflow: hidden; }
+.bar .fill { height: 100%; width: 0; border-radius: 2px; background: var(--accent); transition: width .3s ease; }
+.bar .fill.over { background: var(--amber); }
+.note { color: var(--muted); font-size: 12px; text-align: center; line-height: 1.7; }
+.note a { color: var(--muted); }
+
+/* ---------------- 悬停提示 ---------------- */
+/* 提示框以所属元素为定位基准，否则会相对整个页面定位，跑到窗口外把页面撑出滚动条 */
+[data-tip] { position: relative; }
+body.pip { overflow: hidden; }
+[data-tip]:not([data-tip=""]):hover::after {
+  content: attr(data-tip); position: absolute; top: calc(100% + 6px); left: 0; z-index: 50;
+  white-space: pre-line; width: max-content; max-width: 260px;
+  font: 12px/1.5 var(--font-ui); color: var(--text); background: var(--card);
+  border: 1px solid var(--border); border-radius: var(--r-surf); padding: 5px 10px;
+  box-shadow: 0 4px 12px var(--shadow); pointer-events: none;
+  opacity: 0; animation: tip-in .1s ease .45s forwards;
+}
+[data-tip-pos="left"]:hover::after { left: auto; right: 0; }
+body.menu-open [data-tip]:hover::after { display: none; }   /* 菜单打开时不显示提示，免得被压在菜单下面 */
+@keyframes tip-in { to { opacity: 1; } }
+
+/* ---------------- 菜单 ---------------- */
+.menu {
+  position: fixed; z-index: 100; min-width: 180px; padding: 4px; background: var(--card);
+  border: 1px solid var(--border); border-radius: var(--r-surf); box-shadow: 0 8px 24px var(--shadow);
+  animation: pop .1s ease-out;
+}
+@keyframes pop { from { opacity: 0; transform: translateY(-3px); } }
+.menu-item {
+  display: flex; align-items: center; gap: 12px; width: 100%; height: var(--ctrl-h);
+  padding: 0 12px; border-radius: var(--r-ctrl); text-align: left; white-space: nowrap; font-size: 14px;
+}
+.menu-item .ico { color: var(--muted); }
+.menu-item:hover:not(:disabled) { background: var(--menu-hover); }
+.menu-item:disabled { color: var(--gray); cursor: default; }
+.menu-item:disabled .ico { color: var(--gray); }
+.menu-item .label { flex: 1; }
+.menu-item.checked .ico, .menu-item .check { color: var(--accent); }
+.menu-sep { height: 1px; background: var(--border); margin: 4px 10px; }
+
+/* ---------------- 对话框 ---------------- */
+.overlay {
+  position: fixed; inset: 0; z-index: 80; background: rgba(0, 0, 0, .32);
+  display: grid; place-items: center; padding: 16px; animation: fade .12s ease-out;
+}
+@keyframes fade { from { opacity: 0; } }
+.dialog {
+  width: max-content; max-width: 100%; max-height: calc(100vh - 32px); overflow: auto;
+  background: var(--bg); border: 1px solid var(--border); border-radius: var(--r-surf);
+  box-shadow: 0 16px 48px var(--shadow); padding: 20px; animation: pop .12s ease-out;
+}
+.dialog h2 { margin: 0 0 16px; font-size: 16px; font-weight: 600; }
+.section-title { display: flex; align-items: center; gap: 8px; color: var(--section); font-size: 12px; font-weight: 700; margin: 16px 0 8px; }
+.section-title:first-of-type { margin-top: 0; }
+.card {
+  background: var(--card); border: 1px solid var(--card-border); border-radius: var(--r-surf);
+  padding: 8px 16px; display: grid; grid-template-columns: 136px auto; align-items: center; column-gap: 8px;
+}
+.card > .label { display: flex; align-items: center; gap: 6px; padding: 4px 0; font-size: 14px; }
+.card > .ctl { display: flex; align-items: center; gap: 8px; padding: 4px 0; }
+.info-tip { color: var(--placeholder); display: inline-flex; position: relative; cursor: help; }
+.info-tip .ico { width: 14px; height: 14px; }
+.field {
+  display: inline-flex; align-items: center; height: var(--ctrl-h); padding: 0 10px; gap: 8px;
+  background: var(--input); border: 1px solid var(--border); border-radius: var(--r-ctrl);
+}
+.field:focus-within { border-color: var(--accent); box-shadow: inset 0 0 0 .6px var(--accent); }
+.field.error { border-color: var(--red); box-shadow: inset 0 0 0 .6px var(--red); }
+.field.disabled { opacity: .55; }
+.field input {
+  border: 0; outline: 0; background: none; color: var(--text); font: 15px var(--font-num);
+  width: var(--w, 7ch); padding: 0; user-select: text;
+}
+.field input::placeholder { color: var(--placeholder); }
+.field input::selection { background: var(--select-bg); }
+.field .suffix { color: var(--muted); font-size: 12px; }
+.pills { display: flex; gap: 4px; }
+.pill {
+  width: var(--ctrl-h); height: var(--ctrl-h); border-radius: var(--r-ctrl); border: 1px solid var(--border);
+  background: var(--input); color: var(--muted); font-size: 13px;
+}
+.pill:hover { background: var(--ghost-hover); }
+.pill.on { background: var(--btn-in); border-color: var(--btn-in); color: #fff; font-weight: 700; }
+.pill.on:hover { background: var(--btn-in-hover); }
+.switch { width: 40px; height: 20px; border-radius: 10px; background: var(--switch-off); position: relative; flex: none; }
+.switch::after {
+  content: ""; position: absolute; top: 3px; left: 3px; width: 14px; height: 14px; border-radius: 50%;
+  background: #fff; transition: transform .14s ease;
+}
+.switch.on { background: var(--btn-in); }
+.switch.on::after { transform: translateX(20px); }
+.select {
+  display: inline-flex; align-items: center; justify-content: space-between; gap: 12px; height: var(--ctrl-h);
+  padding: 0 10px 0 12px; min-width: 200px; background: var(--input); border: 1px solid var(--border);
+  border-radius: var(--r-ctrl); font-size: 14px;
+}
+.select:hover { background: var(--ghost-hover); }
+.select .ico { width: 12px; height: 12px; color: var(--muted); }
+.preview {
+  margin-top: 16px; background: var(--card); border: 1px solid var(--card-border); border-radius: var(--r-surf);
+  padding: 12px 16px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px;
+}
+.preview b { color: var(--gold); font: 700 19px var(--font-num); }
+.preview span { color: var(--muted); font: 13px var(--font-num); margin-left: 2px; }
+.err { color: var(--red); font-size: 12px; min-height: 18px; margin-top: 8px; }
+.foot { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
+.btn {
+  min-width: 80px; height: var(--ctrl-h); padding: 0 16px; border-radius: var(--r-ctrl);
+  background: var(--ghost); color: var(--text); font-weight: 700;
+}
+.btn:hover { background: var(--ghost-hover); }
+.btn.primary { background: var(--btn-in); color: #fff; }
+.btn.primary:hover { background: var(--btn-in-hover); }
+.msg { display: flex; gap: 12px; align-items: flex-start; max-width: 360px; font-size: 14px; }
+.msg .big { color: var(--muted); }
+.msg .big .ico { width: 28px; height: 28px; stroke-width: 1.2; }
+.time-row { display: flex; align-items: center; gap: 12px; }
+</style>
+</head>
+<body>
+
+<div class="widget" id="widget">
+  <div class="row top">
+    <div class="status" id="status" data-tip=""><span class="dot"></span><span id="statusText"></span></div>
+    <div class="icons">
+      <button class="icon" id="btnTheme" data-tip-pos="left"><span class="theme-icons" id="themeIcons"></span></button>
+      <button class="icon hide-in-pip" id="btnPip" data-tip="悬浮小窗（始终置顶）" data-tip-pos="left"></button>
+      <button class="icon hide-in-pip" id="btnSettings" data-tip="设置" data-tip-pos="left"></button>
+      <button class="icon hide-in-pip" id="btnMore" data-tip="更多" data-tip-pos="left"></button>
+    </div>
+  </div>
+  <div class="row money-row">
+    <div class="money" id="money" data-tip="本月已赚"><span id="moneyInt"></span><span class="dec" id="moneyDec"></span></div>
+    <button class="punch" id="btnPunch" data-tip-pos="left"></button>
+  </div>
+  <div class="row info">
+    <span class="stat" data-tip="今日工时"><i id="icoStopwatch"></i><span id="todayH"></span></span>
+    <span class="today-m" id="todayM" data-tip="今日收入"></span>
+    <span class="spacer"></span>
+    <span class="rate" id="rate" data-tip-pos="left"></span>
+  </div>
+  <div class="row info">
+    <span class="stat" data-tip="本月工时 / 所定工时"><i id="icoCalendar"></i><span id="monthH"></span></span>
+    <span class="spacer"></span>
+    <span class="left" id="left" data-tip-pos="left"><i id="icoFlag"></i><span id="leftT"></span></span>
+  </div>
+  <div class="bar"><div class="fill" id="barFill"></div></div>
+</div>
+<div class="note" id="note">
+  数据只保存在这个浏览器里 · 可在「更多」菜单中导出备份<br>
+  <a href="https://github.com/Matsulen/salary-ticker" target="_blank" rel="noopener">GitHub · 桌面版下载</a>
+</div>
+<input type="file" id="importFile" accept=".json,application/json" hidden>
+
+<script>
+"use strict";
+/* ================================================================ 常量 */
+const APP_NAME = "搬砖计薪器";
+const STORE_KEY = "salaryTicker.v1";
+const WEEKDAY_NAMES = "一二三四五六日";
+
+const THEMES = {   // 与桌面版相同的 Teams 配色（Fluent UI 设计令牌）
+  light: { bg: "#f5f5f5", card: "#ffffff", input: "#ffffff", border: "#d1d1d1", "card-border": "#e0e0e0",
+    track: "#e0e0e0", text: "#242424", section: "#424242", muted: "#616161", placeholder: "#707070",
+    gray: "#bdbdbd", accent: "#5b5fc7", gold: "#5b5fc7", "btn-in": "#5b5fc7", "btn-in-hover": "#4f52b2",
+    "btn-out": "#c50f1f", "btn-out-hover": "#b10e1c", green: "#107c10", amber: "#bc4b09", red: "#b10e1c",
+    "icon-hover": "#ebebeb", "menu-hover": "#f5f5f5", ghost: "#ebebeb", "ghost-hover": "#e0e0e0",
+    "switch-off": "#d1d1d1", "select-bg": "#dce0fa", page: "#ebebeb", shadow: "rgba(0,0,0,.14)" },
+  dark: { bg: "#1f1f1f", card: "#292929", input: "#1f1f1f", border: "#525252", "card-border": "#292929",
+    track: "#3d3d3d", text: "#ffffff", section: "#d6d6d6", muted: "#adadad", placeholder: "#999999",
+    gray: "#5c5c5c", accent: "#7f85f5", gold: "#7f85f5", "btn-in": "#4f52b2", "btn-in-hover": "#5b5fc7",
+    "btn-out": "#c50f1f", "btn-out-hover": "#d13438", green: "#54b054", amber: "#faa06b", red: "#dc626d",
+    "icon-hover": "#383838", "menu-hover": "#3d3d3d", ghost: "#3d3d3d", "ghost-hover": "#474747",
+    "switch-off": "#666666", "select-bg": "#444791", page: "#141414", shadow: "rgba(0,0,0,.5)" },
+};
+const THEME_MODES = ["light", "dark", "system"];
+const THEME_NAMES = { light: "浅色", dark: "深色", system: "跟随系统" };
+
+// 薪资币种：代码 -> [符号, 小数位, 中文名, 输入框单位]。只换单位，不做汇率换算
+const CURRENCIES = {
+  JPY: ["¥", 0, "日元", "円"], CNY: ["¥", 2, "人民币", "元"], USD: ["$", 2, "美元", "USD"],
+  EUR: ["€", 2, "欧元", "EUR"], GBP: ["£", 2, "英镑", "GBP"], KRW: ["₩", 0, "韩元", "원"],
+  HKD: ["HK$", 2, "港币", "HKD"], TWD: ["NT$", 2, "新台币", "TWD"],
+};
+
+const DEFAULT_SETTINGS = {
+  monthly_salary: 0, daily_std_hours: 8, work_weekdays: [0, 1, 2, 3, 4], jp_holidays: true,
+  lunch_enabled: true, lunch_start: "12:00", lunch_end: "13:00", theme: "system", currency: "JPY",
+};
+
+/* ================================================================ 图标（内联 SVG，Fluent 线性风格） */
+const gearPath = (() => {   // 8 齿齿轮
+  const pts = [];
+  for (let i = 0; i < 32; i++) {
+    const a = (i / 32) * Math.PI * 2, r = (i % 4 < 2) ? 7.2 : 5.6;
+    pts.push(`${(10 + r * Math.cos(a)).toFixed(2)} ${(10 + r * Math.sin(a)).toFixed(2)}`);
+  }
+  return `<path d="M${pts.join("L")}Z"/><circle cx="10" cy="10" r="2.4"/>`;
+})();
+const sunPath = (() => {
+  let p = '<circle cx="10" cy="10" r="3.2"/>';
+  for (let i = 0; i < 8; i++) {
+    const a = i * Math.PI / 4, c = Math.cos(a), s = Math.sin(a);
+    p += `<path d="M${10 + 5.4 * c} ${10 + 5.4 * s}L${10 + 7.3 * c} ${10 + 7.3 * s}"/>`;
+  }
+  return p;
+})();
+const ICONS = {
+  play: '<path d="M6.5 4.2v11.6l9.2-5.8z"/>',
+  stop: '<rect x="5" y="5" width="10" height="10" rx="2"/>',
+  more: '<circle cx="4.5" cy="10" r="1.2" fill="currentColor" stroke="none"/><circle cx="10" cy="10" r="1.2" fill="currentColor" stroke="none"/><circle cx="15.5" cy="10" r="1.2" fill="currentColor" stroke="none"/>',
+  sun: sunPath,
+  moon: '<path d="M15.6 12.6A6.2 6.2 0 0 1 7.4 4.4a6.3 6.3 0 1 0 8.2 8.2z"/>',
+  system: '<rect x="2.8" y="4" width="14.4" height="9.6" rx="1.6"/><path d="M7.5 16.5h5M10 13.6v2.9"/>',
+  gear: gearPath,
+  stopwatch: '<circle cx="10" cy="11" r="6"/><path d="M10 11V8M8.4 3h3.2M14.6 6l1.2-1.2"/>',
+  calendar: '<rect x="3.5" y="4.5" width="13" height="12" rx="2"/><path d="M3.5 8.2h13M7 3v3M13 3v3"/>',
+  flag: '<path d="M5 17.2V3.6M5 4.2h9.5l-2.2 3.2 2.2 3.2H5"/>',
+  edit: '<path d="M4 16l1-3.6 8.2-8.2 2.6 2.6-8.2 8.2zM11.8 5.6l2.6 2.6"/>',
+  check: '<path d="M4.5 10.5l3.5 3.5 7.5-8"/>',
+  chevron: '<path d="M5.5 8l4.5 4.5L14.5 8"/>',
+  info: '<circle cx="10" cy="10" r="6.6"/><path d="M10 9.2v4.4"/><circle cx="10" cy="6.7" r=".7" fill="currentColor" stroke="none"/>',
+  clock: '<circle cx="10" cy="10" r="7"/><path d="M10 6v4l2.6 2"/>',
+  wallet: '<rect x="3" y="5" width="14" height="11" rx="2"/><path d="M12.5 10.5h4.5M5.5 5l7-2.2 1 2.2"/>',
+  cafe: '<path d="M4 7.5h9.2v3.8a4.2 4.2 0 0 1-4.2 4.2h-.8A4.2 4.2 0 0 1 4 11.3zM13.2 8.6h1.3a2 2 0 0 1 0 4h-1.3M6.6 3.4v2M9.6 3.4v2"/>',
+  pip: '<rect x="2.6" y="4" width="14.8" height="12" rx="1.6"/><rect x="10" y="9.6" width="5" height="4" rx=".8" fill="currentColor" stroke="none"/>',
+  download: '<path d="M10 3.5v9.2M6 9l4 4 4-4M4 16.6h12"/>',
+  upload: '<path d="M10 13.2V4M6 7.6l4-4 4 4M4 16.6h12"/>',
+};
+function svg(name, cls = "ico") {
+  const solid = name === "play" || name === "stop";
+  return `<svg class="${cls}" viewBox="0 0 20 20" ${solid ? 'fill="currentColor" stroke="none"' : ""}>${ICONS[name]}</svg>`;
+}
+
+/* ================================================================ 工具函数 */
+const pad2 = n => String(n).padStart(2, "0");
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+function parseHM(text) {
+  const m = /^\s*(\d{1,2})\s*[:：]\s*(\d{2})\s*$/.exec(text || "");
+  if (!m) return null;
+  const h = +m[1], mi = +m[2];
+  return h < 24 && mi < 60 ? [h, mi] : null;
+}
+function parseHours(text) {   // "98.5" 或 "98:30" -> 98.5；空 -> 0；非法 -> NaN
+  text = (text || "").trim().replace("：", ":");
+  if (!text) return 0;
+  if (text.includes(":")) {
+    const m = /^(\d+):(\d{2})$/.exec(text);
+    if (!m || +m[2] >= 60) return NaN;
+    return +m[1] + +m[2] / 60;
+  }
+  return /^\d+(\.\d+)?$/.test(text) ? parseFloat(text) : NaN;
+}
+const fmtNum = v => (Math.round(v * 100) / 100).toString();
+const fmtHM = secs => { secs = Math.floor(secs); return `${Math.floor(secs / 3600)}:${pad2(Math.floor(secs % 3600 / 60))}`; };
+const fmtHMS = secs => { secs = Math.floor(secs); return `${pad2(Math.floor(secs / 3600))}:${pad2(Math.floor(secs % 3600 / 60))}:${pad2(secs % 60)}`; };
+const curInfo = code => CURRENCIES[code] || CURRENCIES[S.settings.currency] || CURRENCIES.JPY;
+const groupInt = n => Math.floor(n + 1e-9).toLocaleString("en-US");
+function fmtInt(v, code) { return curInfo(code)[0] + groupInt(v); }
+function fmtMoney(v, code) {     // 按币种小数位，向下取整
+  const [sym, dec] = curInfo(code);
+  if (dec === 0) return fmtInt(v, code);
+  const f = Math.floor(v * 100 + 1e-6) / 100;
+  return sym + f.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+function fmtRate(v, code) {      // 小金额：太小时多显示两位
+  const sym = curInfo(code)[0];
+  return sym + (v >= 0.1 || v === 0 ? v.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : v.toFixed(4));
+}
+// 本地时间 "YYYY-MM-DDTHH:MM:SS"（与桌面版 data.json 相同格式）
+function toISO(d) {
+  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}T${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}`;
+}
+function fromISO(s) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})/.exec(s || "");
+  return m ? new Date(+m[1], m[2] - 1, +m[3], +m[4], +m[5], +m[6]) : null;
+}
+const dayStart = d => new Date(d.getFullYear(), d.getMonth(), d.getDate());
+const addDays = (d, n) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
+const dateKey = d => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+const monthKey = (y, m) => `${y}-${pad2(m)}`;        // m: 1..12
+const pyWeekday = d => (d.getDay() + 6) % 7;          // 周一=0 … 周日=6（与桌面版一致）
+const nowSec = () => { const d = new Date(); d.setMilliseconds(0); return d; };
+
+/* ================================================================ 日本祝日 */
+const holCache = {};
+function jpHolidays(y) {
+  if (holCache[y]) return holCache[y];
+  const h = {};
+  const add = (m, d, n) => { h[dateKey(new Date(y, m - 1, d))] = n; };
+  const nthMon = (m, n) => 1 + (7 - pyWeekday(new Date(y, m - 1, 1))) % 7 + (n - 1) * 7;
+  const eq = c => Math.floor(c + 0.242194 * (y - 1980) - Math.floor((y - 1980) / 4));
+  add(1, 1, "元日"); add(1, nthMon(1, 2), "成人の日"); add(2, 11, "建国記念の日"); add(2, 23, "天皇誕生日");
+  add(3, eq(20.8431), "春分の日"); add(4, 29, "昭和の日"); add(5, 3, "憲法記念日"); add(5, 4, "みどりの日");
+  add(5, 5, "こどもの日"); add(7, nthMon(7, 3), "海の日"); add(8, 11, "山の日"); add(9, nthMon(9, 3), "敬老の日");
+  add(9, eq(23.2488), "秋分の日"); add(10, nthMon(10, 2), "スポーツの日"); add(11, 3, "文化の日"); add(11, 23, "勤労感謝の日");
+  const base = Object.assign({}, h);
+  for (let d = new Date(y, 0, 2); d.getFullYear() === y; d = addDays(d, 1)) {
+    if (!base[dateKey(d)] && d.getDay() !== 0 && base[dateKey(addDays(d, -1))] && base[dateKey(addDays(d, 1))]) h[dateKey(d)] = "国民の休日";
+  }
+  for (const k of Object.keys(base)) {
+    const [yy, mm, dd] = k.split("-").map(Number);
+    if (new Date(yy, mm - 1, dd).getDay() !== 0) continue;
+    let n = new Date(yy, mm - 1, dd + 1);
+    while (h[dateKey(n)]) n = addDays(n, 1);
+    if (n.getFullYear() === y) h[dateKey(n)] = "振替休日";
+  }
+  return (holCache[y] = h);
+}
+
+/* ================================================================ 数据 */
+let S = loadState();
+let ver = 0;
+const cache = new Map();
+
+function normalize(raw) {
+  const st = { settings: Object.assign({}, DEFAULT_SETTINGS), sessions: [], target_hours: {}, offset_hours: {} };
+  if (!raw || typeof raw !== "object") return st;
+  const s = raw.settings || {};
+  if (s.daily_hours != null && s.daily_std_hours == null) s.daily_std_hours = s.daily_hours;   // 旧版字段
+  for (const k of Object.keys(DEFAULT_SETTINGS)) if (s[k] != null) st.settings[k] = s[k];
+  st.settings.monthly_salary = Math.max(0, Number(st.settings.monthly_salary) || 0);
+  st.settings.daily_std_hours = clamp(Number(st.settings.daily_std_hours) || 8, 0.1, 24);
+  if (!Array.isArray(st.settings.work_weekdays)) st.settings.work_weekdays = [0, 1, 2, 3, 4];
+  if (!THEME_MODES.includes(st.settings.theme)) st.settings.theme = "system";
+  if (!CURRENCIES[st.settings.currency]) st.settings.currency = "JPY";
+  for (const pair of raw.sessions || []) {
+    const a = fromISO(pair && pair[0]), b = pair && pair[1] ? fromISO(pair[1]) : null;
+    if (a && (b || !(pair && pair[1]))) st.sessions.push([a, b]);
+  }
+  st.sessions.sort((p, q) => p[0] - q[0]);
+  // 只允许最后一条“进行中”
+  st.sessions.forEach((p, i) => { if (!p[1] && i < st.sessions.length - 1) p[1] = st.sessions[i + 1][0]; });
+  for (const key of ["target_hours", "offset_hours"]) {
+    for (const [k, v] of Object.entries(raw[key] || {})) if (/^\d{4}-\d{2}$/.test(k) && Number(v) > 0) st[key][k] = Number(v);
+  }
+  return st;
+}
+function loadState() {
+  try { return normalize(JSON.parse(localStorage.getItem(STORE_KEY) || "null")); }
+  catch (e) { return normalize(null); }
+}
+function serialize() {
+  return {
+    settings: S.settings,
+    sessions: S.sessions.map(([a, b]) => [toISO(a), b ? toISO(b) : null]),
+    target_hours: S.target_hours, offset_hours: S.offset_hours, window_pos: null,
+  };
+}
+let storageWarned = false;
+function save() {
+  ver++; cache.clear();
+  try { localStorage.setItem(STORE_KEY, JSON.stringify(serialize())); }
+  catch (e) {
+    if (!storageWarned) {   // 只提醒一次；页面照常可用，只是关掉后数据不会保留
+      storageWarned = true;
+      showMessage("无法保存数据", "这个浏览器禁止网页保存数据（可能是无痕模式或公司策略）。\n本次可以正常使用，但关闭页面后数据会丢失，请记得用「导出数据」备份。", "info");
+    }
+  }
+}
+function cached(key, fn) {
+  const k = ver + "|" + key;
+  if (!cache.has(k)) { if (cache.size > 64) cache.clear(); cache.set(k, fn()); }
+  return cache.get(k);
+}
+// 其他标签页改了数据：同步过来
+window.addEventListener("storage", e => {
+  if (e.key !== STORE_KEY) return;
+  S = loadState(); ver++; cache.clear();
+  setThemeMode(S.settings.theme, false);
+  refresh(true);
+});
+
+const active = () => { const l = S.sessions[S.sessions.length - 1]; return l && !l[1] ? l : null; };
+
+function workdays(y, m, weekdays = S.settings.work_weekdays, useHol = S.settings.jp_holidays) {
+  const hol = useHol ? jpHolidays(y) : {}, n = new Date(y, m, 0).getDate();
+  let c = 0;
+  for (let d = 1; d <= n; d++) {
+    const dt = new Date(y, m - 1, d);
+    if (weekdays.includes(pyWeekday(dt)) && !hol[dateKey(dt)]) c++;
+  }
+  return c;
+}
+const autoTarget = (y, m, wd, hol, std = S.settings.daily_std_hours) => workdays(y, m, wd, hol) * std;
+const target = (y, m) => cached(`target|${y}|${m}`, () => Math.max(1, S.target_hours[monthKey(y, m)] || autoTarget(y, m)));
+const rate = (y, m) => S.settings.monthly_salary / target(y, m) / 3600;
+
+function lunchTimes() {
+  return cached("lunch", () => {
+    if (!S.settings.lunch_enabled) return null;
+    const a = parseHM(S.settings.lunch_start), b = parseHM(S.settings.lunch_end);
+    if (!a || !b || a[0] * 60 + a[1] >= b[0] * 60 + b[1]) return null;
+    return [a, b];
+  });
+}
+function lunchWindow(day) {
+  const t = lunchTimes();
+  if (!t) return null;
+  return [new Date(day.getFullYear(), day.getMonth(), day.getDate(), t[0][0], t[0][1]),
+          new Date(day.getFullYear(), day.getMonth(), day.getDate(), t[1][0], t[1][1])];
+}
+function inLunch(now) { const w = lunchWindow(now); return !!(w && w[0] <= now && now < w[1]); }
+function* segments(a, b) {     // 按天切开，去掉午休，返回 [日期, 秒数]
+  let cur = a;
+  while (cur < b) {
+    const day = dayStart(cur), nxt = new Date(Math.min(b, addDays(day, 1)));
+    let secs = (nxt - cur) / 1000;
+    const w = lunchWindow(day);
+    if (w) secs -= Math.max(0, (Math.min(nxt, w[1]) - Math.max(cur, w[0])) / 1000);
+    yield [day, secs];
+    cur = nxt;
+  }
+}
+function totals(now) {   // -> [本月已赚, 今日已赚, 今日工时秒, 本月工时秒]
+  const y = now.getFullYear(), m = now.getMonth() + 1;
+  const ms = new Date(y, m - 1, 1), me = new Date(y, m, 1), today = dateKey(now);
+  let [monthSecs, todaySecs] = cached(`closed|${y}|${m}|${today}`, () => {
+    let mo = 0, td = 0;
+    for (const [s, e] of S.sessions) {
+      if (!e) continue;
+      const a = new Date(Math.max(s, ms)), b = new Date(Math.min(e, me));
+      if (a >= b) continue;
+      for (const [day, secs] of segments(a, b)) { mo += secs; if (dateKey(day) === today) td += secs; }
+    }
+    return [mo, td];
+  });
+  const act = active();
+  if (act) {
+    const a = new Date(Math.max(act[0], ms)), b = new Date(Math.min(me, now));
+    if (a < b) for (const [day, secs] of segments(a, b)) { monthSecs += secs; if (dateKey(day) === today) todaySecs += secs; }
+  }
+  monthSecs += (S.offset_hours[monthKey(y, m)] || 0) * 3600;
+  const r = rate(y, m);
+  return [monthSecs * r, todaySecs * r, todaySecs, monthSecs];
+}
+
+/* ================================================================ 主题 */
+const darkMQ = window.matchMedia("(prefers-color-scheme: dark)");
+let themeMode = S.settings.theme, themeEff = null;
+const resolveTheme = mode => mode === "system" ? (darkMQ.matches ? "dark" : "light") : mode;
+let pipWin = null;
+function docs() { return pipWin ? [document, pipWin.document] : [document]; }
+function applyVars(eff, animate) {
+  for (const d of docs()) {
+    const root = d.documentElement;
+    if (animate) {
+      root.classList.add("theming");
+      clearTimeout(root._themingTimer);
+      root._themingTimer = setTimeout(() => root.classList.remove("theming"), 500);
+    }
+    for (const [k, v] of Object.entries(THEMES[eff])) root.style.setProperty("--" + k, v);
+    root.style.colorScheme = eff;
+  }
+}
+function setThemeMode(mode, animate = true) {
+  const oldMode = themeMode;
+  themeMode = mode;
+  const eff = resolveTheme(mode);
+  if (eff !== themeEff) { applyVars(eff, animate && themeEff !== null); themeEff = eff; }
+  // 主题按钮图标：旧图标往上淡出，新图标从下面淡入
+  const icons = $("themeIcons").children;
+  for (const el of icons) {
+    el.classList.toggle("old", animate && el.dataset.mode === oldMode && oldMode !== mode);
+    el.classList.toggle("on", el.dataset.mode === mode);
+  }
+  if (animate) setTimeout(() => { for (const el of icons) el.classList.remove("old"); }, 460);
+  $("btnTheme").dataset.tip = `主题：${THEME_NAMES[mode]}（点击切换）`;
+}
+function changeTheme(mode) {
+  if (mode === S.settings.theme) return;
+  S.settings.theme = mode;
+  save();
+  setThemeMode(mode, true);
+}
+darkMQ.addEventListener("change", () => { if (themeMode === "system") setThemeMode("system", true); });
+
+/* ================================================================ 界面 */
+const $ = id => document.getElementById(id) || (pipWin && pipWin.document.getElementById(id));
+const widget = document.getElementById("widget");
+function setText(el, text) { if (el.textContent !== text) el.textContent = text; }
+function setAttr(el, name, val) { if (el.getAttribute(name) !== val) el.setAttribute(name, val); }
+
+function buildStatic() {
+  $("themeIcons").innerHTML = THEME_MODES.map(m =>
+    `<span class="tg" data-mode="${m}">${svg(m === "light" ? "sun" : m === "dark" ? "moon" : "system")}</span>`).join("");
+  $("btnPip").innerHTML = svg("pip");
+  $("btnSettings").innerHTML = svg("gear");
+  $("btnMore").innerHTML = svg("more");
+  $("icoStopwatch").outerHTML = svg("stopwatch");
+  $("icoCalendar").outerHTML = svg("calendar");
+  $("icoFlag").outerHTML = svg("flag");
+  if (!("documentPictureInPicture" in window)) $("btnPip").dataset.tip = "悬浮小窗：当前浏览器不支持\n（需要 Chrome / Edge 116 以上）";
+}
+
+let lastPunchIcon = null, lastTitle = "", moneyFit = [null, 30];
+function refresh(force) {
+  const now = new Date();
+  const [monthMoney, todayMoney, todaySecs, monthSecs] = totals(now);
+  const act = active(), lunch = !!(act && inLunch(now));
+  const st = $("status");
+  st.classList.toggle("working", !!act && !lunch);
+  st.classList.toggle("lunch", lunch);
+  setText($("statusText"), lunch ? "午休" : act ? `${pad2(act[0].getHours())}:${pad2(act[0].getMinutes())}` : todaySecs > 0 ? "已下班" : "未上班");
+  setAttr(st, "data-tip", lunch ? "午休中，暂停计薪" : act ? `${pad2(act[0].getHours())}:${pad2(act[0].getMinutes())} 上班打卡，计薪中` : "");
+
+  const intTxt = fmtInt(monthMoney);
+  const dec = Math.floor((monthMoney - Math.floor(monthMoney + 1e-9)) * 100) % 100;
+  setText($("moneyInt"), intTxt);
+  setText($("moneyDec"), "." + pad2(dec));
+  fitMoney(intTxt);
+
+  setText($("todayH"), fmtHMS(todaySecs));
+  setText($("todayM"), "+" + fmtMoney(todayMoney));
+  const y = now.getFullYear(), m = now.getMonth() + 1;
+  if (S.settings.monthly_salary > 0) {
+    setText($("rate"), fmtRate(rate(y, m)) + "/s");
+    setAttr($("rate"), "data-tip", "每秒收入");
+  } else {
+    setText($("rate"), "未设置月薪");
+    setAttr($("rate"), "data-tip", "设置月薪后开始计算");
+  }
+  const tgt = target(y, m);
+  setText($("monthH"), `${fmtHM(monthSecs)} / ${fmtNum(tgt)}h`);
+  const left = tgt * 3600 - monthSecs, over = left <= 0;
+  setText($("leftT"), over ? "+" + fmtHM(-left) : fmtHM(left));
+  $("left").classList.toggle("over", over);
+  setAttr($("left"), "data-tip", over ? "超出所定工时" : "距离所定工时还差");
+  const fill = $("barFill");
+  fill.style.width = (Math.min(1, monthSecs / (tgt * 3600)) * 100).toFixed(2) + "%";
+  fill.classList.toggle("over", over);
+
+  const punch = $("btnPunch");
+  const want = act ? "stop" : "play";
+  if (want !== lastPunchIcon || force) { punch.innerHTML = svg(want, ""); lastPunchIcon = want; }
+  punch.classList.toggle("out", !!act);
+  setAttr(punch, "data-tip", act ? "下班打卡" : "上班打卡");
+
+  // 标签页标题实时显示本月已赚（代替桌面版的托盘提示）
+  const title = `${intTxt} · ${APP_NAME}`;
+  if (title !== lastTitle) { document.title = title; if (pipWin) pipWin.document.title = title; lastTitle = title; }
+}
+function fitMoney(txt) {     // 金额太长时自动缩小字号，不碰到打卡按钮
+  const key = txt.length + "|" + S.settings.currency + "|" + (pipWin ? "pip" : "page");
+  if (moneyFit[0] === key) return;
+  const el = $("money"), row = el.parentElement;
+  let size = 30;
+  el.style.fontSize = size + "px";
+  const avail = () => row.clientWidth - $("btnPunch").offsetWidth - 10;
+  while (el.scrollWidth > avail() && size > 16) { size -= 2; el.style.fontSize = size + "px"; }
+  moneyFit = [key, size];
+}
+
+/* ================================================================ 打卡 */
+let lastToggle = 0;
+function togglePunch() {
+  const t = performance.now();
+  if (t - lastToggle < 600) return;    // 防抖：双击不会变成“上班后立刻下班”
+  lastToggle = t;
+  const act = active();
+  if (act) act[1] = new Date(Math.max(act[0], nowSec()));
+  else S.sessions.push([nowSec(), null]);
+  save();
+  refresh(true);
+}
+
+/* ================================================================ 菜单 */
+let openMenuEl = null, menuClosedAt = -1e9;
+function closeMenu() {
+  if (!openMenuEl) return;
+  openMenuEl.remove(); openMenuEl = null; menuClosedAt = performance.now();
+  document.body.classList.remove("menu-open");
+  document.querySelectorAll(".icon.active").forEach(e => e.classList.remove("active"));
+}
+// items: {icon, label, action, enabled=true, checked} 或 null（分隔线）
+function openMenu(items, x, y, { alignRight = false, minWidth = 0, flipY = null } = {}) {
+  closeMenu();
+  const m = document.createElement("div");
+  m.className = "menu";
+  if (minWidth) m.style.minWidth = minWidth + "px";
+  for (const it of items) {
+    if (!it) { m.insertAdjacentHTML("beforeend", '<div class="menu-sep"></div>'); continue; }
+    const b = document.createElement("button");
+    b.className = "menu-item" + (it.checked ? " checked" : "");
+    b.disabled = it.enabled === false;
+    b.innerHTML = (it.icon ? svg(it.icon) : "") + `<span class="label"></span>` + (it.checked ? svg("check", "ico check") : "");
+    b.querySelector(".label").textContent = it.label;
+    b.addEventListener("click", () => { closeMenu(); it.action(); });
+    m.appendChild(b);
+  }
+  document.body.appendChild(m);
+  document.body.classList.add("menu-open");
+  const w = m.offsetWidth, h = m.offsetHeight, vw = innerWidth, vh = innerHeight;
+  let left = alignRight ? x - w : x, top = y;
+  if (left + w > vw - 4) left = x - w;
+  if (top + h > vh - 4) top = flipY != null ? flipY - h : y - h;
+  m.style.left = clamp(left, 4, Math.max(4, vw - w - 4)) + "px";
+  m.style.top = clamp(top, 4, Math.max(4, vh - h - 4)) + "px";
+  openMenuEl = m;
+  return m;
+}
+document.addEventListener("pointerdown", e => { if (openMenuEl && !openMenuEl.contains(e.target)) closeMenu(); }, true);
+window.addEventListener("blur", closeMenu);
+window.addEventListener("resize", closeMenu);
+
+function mainMenuItems() {
+  return [
+    { icon: "gear", label: "设置", action: openSettings },
+    { icon: "edit", label: "修改上班时间", action: editClockIn, enabled: !!active() },
+    null,
+    ...THEME_MODES.map(m => ({ icon: m === "light" ? "sun" : m === "dark" ? "moon" : "system",
+      label: THEME_NAMES[m], action: () => changeTheme(m), checked: S.settings.theme === m })),
+    null,
+    { icon: "pip", label: "悬浮小窗（置顶）", action: openPip, enabled: "documentPictureInPicture" in window },
+    { icon: "download", label: "导出数据", action: exportData },
+    { icon: "upload", label: "导入数据", action: () => $("importFile").click() },
+  ];
+}
+
+/* ================================================================ 对话框 */
+let dialogOpen = 0;
+function openDialog(title, buildBody, { onEnter = null, onClose = null } = {}) {
+  closeMenu();
+  const ov = document.createElement("div");
+  ov.className = "overlay";
+  ov.innerHTML = `<div class="dialog" role="dialog" aria-modal="true"><h2></h2><div class="dbody"></div></div>`;
+  ov.querySelector("h2").textContent = title;
+  document.body.appendChild(ov);
+  dialogOpen++;
+  let closed = false;
+  const close = result => {
+    if (closed) return;
+    closed = true; dialogOpen--;
+    ov.remove();
+    document.removeEventListener("keydown", onKey, true);
+    if (onClose) onClose(result);
+  };
+  const onKey = e => {
+    if (e.key === "Escape") {
+      e.preventDefault(); e.stopPropagation();
+      if (openMenuEl) closeMenu(); else close(null);
+    } else if (e.key === "Enter" && onEnter && !openMenuEl && e.target.tagName !== "BUTTON") {
+      e.preventDefault(); onEnter();
+    }
+  };
+  document.addEventListener("keydown", onKey, true);
+  buildBody(ov.querySelector(".dbody"), close);
+  return close;
+}
+function buttonsRow(parent, specs) {   // specs: [文字, 回调, 是否主按钮]
+  const f = document.createElement("div");
+  f.className = "foot";
+  for (const [text, cb, primary] of specs) {
+    const b = document.createElement("button");
+    b.className = "btn" + (primary ? " primary" : "");
+    b.textContent = text;
+    b.addEventListener("click", cb);
+    f.appendChild(b);
+  }
+  parent.appendChild(f);
+  return f;
+}
+function showMessage(title, message, icon = "info", buttons = [["好", true, true]]) {
+  return new Promise(resolve => {
+    let defaultVal = null;
+    openDialog(title, (body, close) => {
+      body.innerHTML = `<div class="msg"><span class="big">${svg(icon)}</span><div class="text"></div></div>`;
+      body.querySelector(".text").textContent = message;
+      const f = buttonsRow(body, buttons.map(([t, v, p]) => { if (p) defaultVal = v; return [t, () => close(v), p]; }));
+      f.style.marginTop = "20px";
+      setTimeout(() => f.querySelector(".primary")?.focus(), 0);
+    }, { onEnter: () => {}, onClose: r => resolve(r) });
+  });
+}
+
+/* ---------------- 修改上班时间 ---------------- */
+function editClockIn() {
+  const act = active();
+  if (!act) return;
+  const prev = S.sessions.length > 1 ? S.sessions[S.sessions.length - 2] : null;
+  const d0 = act[0];
+  openDialog("修改上班时间", (body, close) => {
+    body.innerHTML = `
+      <div class="time-row"><span class="msg"><span class="big">${svg("clock")}</span></span>
+        <span>${pad2(d0.getMonth() + 1)}/${pad2(d0.getDate())} 上班</span>
+        <label class="field"><input id="tIn" style="--w:6ch" maxlength="5"></label></div>
+      <div class="err" id="tErr"></div>`;
+    const inp = body.querySelector("#tIn"), err = body.querySelector("#tErr"), fld = inp.parentElement;
+    inp.value = `${pad2(d0.getHours())}:${pad2(d0.getMinutes())}`;
+    inp.addEventListener("input", () => { err.textContent = ""; fld.classList.remove("error"); });
+    const ok = () => {
+      const hm = parseHM(inp.value);
+      let msg = null, nd = null;
+      if (!hm) msg = "格式为 HH:MM，例如 09:00";
+      else {
+        nd = new Date(d0.getFullYear(), d0.getMonth(), d0.getDate(), hm[0], hm[1]);
+        if (nd > new Date()) msg = "不能晚于现在";
+        else if (prev && prev[1] && nd < prev[1]) msg = `不能早于上次下班 ${pad2(prev[1].getHours())}:${pad2(prev[1].getMinutes())}`;
+      }
+      if (msg) { err.textContent = msg; fld.classList.add("error"); inp.focus(); return; }
+      if (active() === act) { act[0] = nd; save(); refresh(true); }
+      close(true);
+    };
+    buttonsRow(body, [["取消", () => close(null), false], ["确定", ok, true]]);
+    body._ok = ok;
+    setTimeout(() => { inp.focus(); inp.select(); }, 0);
+    openDialog._ok = ok;
+  }, { onEnter: () => openDialog._ok() });
+}
+
+/* ---------------- 设置 ---------------- */
+function openSettings() {
+  if (dialogOpen) return;
+  const now = new Date(), y = now.getFullYear(), m = now.getMonth() + 1, mk = monthKey(y, m);
+  const cfg = S.settings;
+  const v = {
+    currency: cfg.currency, days: new Set(cfg.work_weekdays), hol: !!cfg.jp_holidays, lunch: !!cfg.lunch_enabled,
+  };
+  let autoInfo = "";
+  const close = openDialog("设置", (body, close) => {
+    body.innerHTML = `
+      <div class="section-title">${svg("wallet")}薪资</div>
+      <div class="card">
+        <div class="label">币种<span class="info-tip" data-tip="只改变单位和显示方式，不做汇率换算；&#10;切换后请按新币种填写月薪">${svg("info")}</span></div>
+        <div class="ctl"><button class="select" id="sCur"><span id="sCurT"></span>${svg("chevron")}</button></div>
+        <div class="label">月薪</div>
+        <div class="ctl"><label class="field" id="fSal"><input id="iSal" style="--w:12ch" inputmode="decimal"><span class="suffix" id="sufSal"></span></label></div>
+      </div>
+      <div class="section-title">${svg("clock")}工时</div>
+      <div class="card">
+        <div class="label">标准工时/天<span class="info-tip" data-tip="用来自动推算每月所定工时">${svg("info")}</span></div>
+        <div class="ctl"><label class="field" id="fStd"><input id="iStd" style="--w:5ch" inputmode="decimal"><span class="suffix">h</span></label></div>
+        <div class="label">上班日</div>
+        <div class="ctl"><div class="pills" id="pills"></div></div>
+        <div class="label">祝日休息<span class="info-tip" data-tip="日本的法定节假日不算工作日">${svg("info")}</span></div>
+        <div class="ctl"><button class="switch" id="swHol" role="switch"></button></div>
+        <div class="label">${m}月所定工时<span class="info-tip" id="tipTarget" data-tip="">${svg("info")}</span></div>
+        <div class="ctl"><label class="field" id="fTgt"><input id="iTgt" style="--w:7ch" inputmode="decimal"><span class="suffix">h</span></label></div>
+        <div class="label">${m}月补录工时<span class="info-tip" data-tip="开始用本工具之前，这个月已经工作的时长&#10;例如 98:30 或 98.5">${svg("info")}</span></div>
+        <div class="ctl"><label class="field" id="fOff"><input id="iOff" style="--w:7ch" placeholder="0:00"><span class="suffix">h</span></label></div>
+      </div>
+      <div class="section-title">${svg("cafe")}午休</div>
+      <div class="card">
+        <div class="label">不计薪<span class="info-tip" data-tip="这段时间即使在上班状态也不计工资">${svg("info")}</span></div>
+        <div class="ctl"><button class="switch" id="swLunch" role="switch"></button>
+          <label class="field" id="fLa" style="margin-left:8px"><input id="iLa" style="--w:5ch" maxlength="5"></label>
+          <span style="color:var(--muted)">–</span>
+          <label class="field" id="fLb"><input id="iLb" style="--w:5ch" maxlength="5"></label></div>
+      </div>
+      <div class="preview"><div><b id="pvH">—</b><span>/h</span></div><div><b id="pvM">—</b><span>/min</span></div><div><b id="pvS">—</b><span>/s</span></div></div>
+      <div class="err" id="sErr"></div>`;
+    const q = sel => body.querySelector(sel);
+    const iSal = q("#iSal"), iStd = q("#iStd"), iTgt = q("#iTgt"), iOff = q("#iOff"), iLa = q("#iLa"), iLb = q("#iLb");
+    iSal.value = cfg.monthly_salary ? fmtNum(cfg.monthly_salary) : "";
+    iStd.value = fmtNum(cfg.daily_std_hours);
+    iTgt.value = S.target_hours[mk] ? fmtNum(S.target_hours[mk]) : "";
+    iOff.value = S.offset_hours[mk] ? fmtHM(S.offset_hours[mk] * 3600) : "";
+    iLa.value = cfg.lunch_start; iLb.value = cfg.lunch_end;
+
+    const pills = q("#pills");
+    [...WEEKDAY_NAMES].forEach((name, i) => {
+      const b = document.createElement("button");
+      b.className = "pill" + (v.days.has(i) ? " on" : "");
+      b.textContent = name;
+      b.addEventListener("click", () => { v.days.has(i) ? v.days.delete(i) : v.days.add(i); b.classList.toggle("on"); update(); });
+      pills.appendChild(b);
+    });
+    const sw = (el, key, after) => {
+      el.classList.toggle("on", v[key]); el.setAttribute("aria-checked", v[key]);
+      el.addEventListener("click", () => { v[key] = !v[key]; el.classList.toggle("on", v[key]); el.setAttribute("aria-checked", v[key]); after(); });
+    };
+    const lunchUI = () => {
+      for (const id of ["#iLa", "#iLb"]) { q(id).disabled = !v.lunch; q(id).parentElement.classList.toggle("disabled", !v.lunch); }
+    };
+    sw(q("#swHol"), "hol", update);
+    sw(q("#swLunch"), "lunch", () => { lunchUI(); clearErr(); });
+    lunchUI();
+
+    const curLabel = c => `${c}　${CURRENCIES[c][2]}　${CURRENCIES[c][0]}`;
+    const curUI = () => { q("#sCurT").textContent = curLabel(v.currency); q("#sufSal").textContent = CURRENCIES[v.currency][3]; };
+    curUI();
+    q("#sCur").addEventListener("click", e => {
+      if (performance.now() - menuClosedAt < 250) return;   // 菜单开着时再点 = 关闭
+      const r = e.currentTarget.getBoundingClientRect();
+      openMenu(Object.keys(CURRENCIES).map(c => ({ label: curLabel(c), checked: c === v.currency,
+        action: () => { v.currency = c; curUI(); update(); } })), r.left, r.bottom + 4, { minWidth: r.width, flipY: r.top - 4 });
+    });
+
+    function update() {
+      clearErr();
+      const days = workdays(y, m, [...v.days], v.hol);
+      const std = parseFloat(iStd.value) || 0;
+      const auto = Math.round(days * std * 100) / 100;
+      iTgt.placeholder = auto ? fmtNum(auto) : "";
+      q("#tipTarget").dataset.tip = `留空则自动计算：${days} 个工作日 × ${fmtNum(std)}h = ${fmtNum(auto)}h`;
+      const salary = parseFloat(iSal.value) || 0, tg = parseHours(iTgt.value) || auto;
+      const ok = tg > 0 && isFinite(tg) && salary >= 0;
+      q("#pvH").textContent = ok ? fmtMoney(salary / tg, v.currency) : "—";
+      q("#pvM").textContent = ok ? fmtRate(salary / tg / 60, v.currency) : "—";
+      q("#pvS").textContent = ok ? fmtRate(salary / tg / 3600, v.currency) : "—";
+    }
+    function clearErr() { q("#sErr").textContent = ""; body.querySelectorAll(".field.error").forEach(f => f.classList.remove("error")); }
+    for (const inp of [iSal, iStd, iTgt, iOff, iLa, iLb]) inp.addEventListener("input", update);
+    update();
+
+    const fail = (msg, inp) => { q("#sErr").textContent = msg; if (inp) { inp.parentElement.classList.add("error"); inp.focus(); } };
+    function onSave() {
+      clearErr();
+      const salary = iSal.value.trim() ? Number(iSal.value) : 0;
+      if (!isFinite(salary) || salary < 0) return fail("月薪请填一个不小于 0 的数字", iSal);
+      const std = Number(iStd.value);
+      if (!(std > 0 && std <= 24)) return fail("标准工时请填 0~24 之间的数字", iStd);
+      if (!v.days.size) return fail("至少要选一个上班日");
+      const tgt = parseHours(iTgt.value);
+      if (!(tgt >= 0 && tgt <= 744)) return fail("所定工时请填小时数，如 160 或 152:30", iTgt);
+      const off = parseHours(iOff.value);
+      if (!(off >= 0)) return fail("补录工时请填小时数，如 98:30 或 98.5", iOff);
+      let la = parseHM(iLa.value), lb = parseHM(iLb.value);
+      if (!la || !lb || la[0] * 60 + la[1] >= lb[0] * 60 + lb[1]) {
+        if (v.lunch) return fail("午休时间格式为 HH:MM，且结束要晚于开始", iLa);
+        la = [12, 0]; lb = [13, 0];
+      }
+      Object.assign(S.settings, {
+        monthly_salary: salary, daily_std_hours: std, work_weekdays: [...v.days].sort(), jp_holidays: v.hol,
+        lunch_enabled: v.lunch, lunch_start: `${pad2(la[0])}:${pad2(la[1])}`, lunch_end: `${pad2(lb[0])}:${pad2(lb[1])}`,
+        currency: v.currency,
+      });
+      if (tgt) S.target_hours[mk] = tgt; else delete S.target_hours[mk];
+      if (off) S.offset_hours[mk] = off; else delete S.offset_hours[mk];
+      save();
+      moneyFit = [null, 30];
+      refresh(true);
+      close(true);
+    }
+    buttonsRow(body, [["取消", () => close(null), false], ["保存", onSave, true]]);
+    openSettings._save = onSave;
+    setTimeout(() => iSal.focus(), 0);
+  }, { onEnter: () => openSettings._save() });
+}
+
+/* ================================================================ 悬浮小窗（Document Picture-in-Picture，始终置顶） */
+let placeholder = null;
+async function openPip() {
+  if (!("documentPictureInPicture" in window)) {
+    showMessage("悬浮小窗", "当前浏览器不支持悬浮小窗。请使用 Chrome 或 Edge 116 以上版本。", "info");
+    return;
+  }
+  if (pipWin) { pipWin.focus(); return; }
+  try {
+    pipWin = await documentPictureInPicture.requestWindow({ width: widget.offsetWidth, height: widget.offsetHeight });
+  } catch (e) {
+    pipWin = null;
+    showMessage("悬浮小窗", "无法打开悬浮小窗：" + e.message, "info");
+    return;
+  }
+  const pd = pipWin.document;
+  for (const s of document.querySelectorAll("style")) pd.head.appendChild(s.cloneNode(true));
+  pd.title = document.title;
+  pd.body.classList.add("pip");
+  placeholder = document.createElement("div");
+  placeholder.className = "note";
+  placeholder.style.cssText = "width:320px;padding:40px 0";
+  placeholder.textContent = "已在悬浮小窗中显示";
+  widget.replaceWith(placeholder);
+  pd.body.appendChild(widget);
+  applyVars(themeEff, false);
+  moneyFit = [null, 30];
+  pipWin.addEventListener("pagehide", () => {
+    placeholder.replaceWith(widget);
+    placeholder = null; pipWin = null; moneyFit = [null, 30];
+    refresh(true);
+  });
+  refresh(true);
+}
+
+/* ================================================================ 导入 / 导出（与桌面版 data.json 通用） */
+function exportData() {
+  const blob = new Blob([JSON.stringify(serialize(), null, 2)], { type: "application/json" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = `salary-ticker-data-${dateKey(new Date())}.json`;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+$("importFile").addEventListener("change", async e => {
+  const file = e.target.files[0];
+  e.target.value = "";
+  if (!file) return;
+  let next;
+  try { next = normalize(JSON.parse(await file.text())); }
+  catch (err) { showMessage("导入失败", "文件不是有效的数据文件（JSON）。", "info"); return; }
+  const ok = await showMessage("导入数据",
+    `将导入 ${next.sessions.length} 条打卡记录和设置，覆盖这个浏览器里现有的数据。`, "upload",
+    [["取消", false, false], ["导入", true, true]]);
+  if (!ok) return;
+  S = next; save();
+  setThemeMode(S.settings.theme, true);
+  moneyFit = [null, 30];
+  refresh(true);
+});
+
+/* ================================================================ 启动 */
+async function startupChecks() {
+  if (S.settings.monthly_salary <= 0) {
+    await new Promise(r => { openSettings(); const t = setInterval(() => { if (!dialogOpen) { clearInterval(t); r(); } }, 200); });
+  }
+  const act = active();
+  if (act && dateKey(act[0]) !== dateKey(new Date())) {
+    const lunchSecs = (() => { const w = lunchWindow(act[0]); return w ? (w[1] - w[0]) / 1000 : 0; })();
+    let guess = new Date(act[0].getTime() + S.settings.daily_std_hours * 3600e3 + lunchSecs * 1000);
+    if (guess > new Date()) guess = nowSec();
+    const label = `${pad2(guess.getMonth() + 1)}/${pad2(guess.getDate())} ${pad2(guess.getHours())}:${pad2(guess.getMinutes())}`;
+    const ok = await showMessage("忘记下班打卡？",
+      `${pad2(act[0].getMonth() + 1)}/${pad2(act[0].getDate())} ${pad2(act[0].getHours())}:${pad2(act[0].getMinutes())} 上班后还没有下班打卡。`,
+      "clock", [["继续计时", false, false], [`补记 ${label} 下班`, true, true]]);
+    if (ok && active() === act) { act[1] = guess; save(); refresh(true); }
+  }
+}
+
+buildStatic();
+themeEff = null;
+setThemeMode(S.settings.theme, false);
+refresh(true);
+setInterval(refresh, 100);
+
+$("btnPunch").addEventListener("click", togglePunch);
+$("btnTheme").addEventListener("click", () => {
+  changeTheme(THEME_MODES[(THEME_MODES.indexOf(S.settings.theme) + 1) % THEME_MODES.length]);
+});
+$("btnSettings").addEventListener("click", openSettings);
+$("btnPip").addEventListener("click", openPip);
+$("btnMore").addEventListener("click", e => {
+  if (performance.now() - menuClosedAt < 250) return;   // 菜单开着时再点 = 关闭
+  const r = e.currentTarget.getBoundingClientRect();
+  e.currentTarget.classList.add("active");
+  openMenu(mainMenuItems(), r.right, r.bottom + 4, { alignRight: true, flipY: r.top - 4 });
+});
+widget.addEventListener("contextmenu", e => {
+  if (pipWin) return;
+  e.preventDefault();
+  openMenu(mainMenuItems(), e.clientX, e.clientY);
+});
+startupChecks();
+</script>
+</body>
+</html>

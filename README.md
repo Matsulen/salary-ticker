@@ -17,6 +17,23 @@
 
 > 首次运行时 Windows SmartScreen 可能提示「未知发布者」（exe 没有代码签名），点「更多信息 → 仍要运行」即可。
 
+### 网页版（电脑不能装软件时用）
+
+公司电脑只能用白名单软件、不能运行 exe 时，可以用网页版，功能和桌面版基本一致：
+
+- **在线打开**：<https://matsulen.github.io/salary-ticker/>
+- **离线使用**：[⬇ 下载 SalaryTicker.html](https://github.com/Matsulen/salary-ticker/releases/latest/download/SalaryTicker.html)，保存到电脑后双击用浏览器打开（单个文件，不联网也能用）
+
+网页版的不同之处：
+
+| | 桌面版 | 网页版 |
+|---|---|---|
+| 置顶小窗 | 悬浮窗始终置顶 | 菜单 →「悬浮小窗」（Chrome / Edge 116+ 的画中画窗口，始终置顶） |
+| 托盘图标 | 右下角托盘 | 浏览器标签页标题实时显示本月已赚 |
+| 数据保存 | `%APPDATA%\SalaryTicker\data.json` | 只保存在当前浏览器（localStorage） |
+
+菜单里的「导出数据 / 导入数据」使用和桌面版 `data.json` 相同的格式，两个版本之间可以互相导入。清除浏览器数据会丢失记录，建议定期导出备份。
+
 ## 功能
 
 - **实时计薪**：本月已赚金额大字显示，小数位每秒跳动；同时显示今日工时、今日收入、每秒收入
@@ -72,7 +89,8 @@ python -m pip install pyinstaller
 | `salary_ticker.pyw` | 全部源码（界面、计薪、托盘） |
 | `build.ps1` | 打包脚本（PyInstaller，单文件 exe） |
 | `tools/make_icon.py` | 生成应用图标 `assets/icon.ico` |
-| `docs/` | README 截图 |
+| `docs/index.html` | 网页版（单个 HTML 文件，无外部依赖；也是 GitHub Pages 页面） |
+| `docs/*.png` | README 截图 |
 
 ## 配色来源
 
